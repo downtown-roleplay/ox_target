@@ -24,6 +24,11 @@ local currentMenu
 local menuChanged
 local menuHistory = {}
 local nearbyZones
+local playerOnFoot = true
+---@type table<number, true> boneIndex das opções `bones` visíveis no alvo atual
+local aimedBones = {}
+local GetEntityBoneIndexByName = GetEntityBoneIndexByName
+local GetWorldPositionOfEntityBone = GetWorldPositionOfEntityBone
 
 local debug = GetConvarInt('ox_target:debug', 0) == 1
 local vec0 = vec3(0, 0, 0)
@@ -44,6 +49,14 @@ local function shouldHide(option, distance, endCoords, entityHit, entityType, en
     end
 
     if distance > (option.distance or 7) then
+        return true
+    end
+
+    if option.name and state.isOptionDisabled(option.resource, option.name) then
+        return true
+    end
+
+    if option.requireOnFoot and not playerOnFoot then
         return true
     end
 
@@ -74,9 +87,49 @@ local function shouldHide(option, distance, endCoords, entityHit, entityType, en
         end
     end
 
+    local bone = entityModel and option.bones or nil
+
+    if bone then
+        ---@cast entityHit number
+
+        if type(bone) == 'string' then
+            local boneId = GetEntityBoneIndexByName(entityHit, bone)
+
+            if boneId ~= -1 and #(endCoords - GetWorldPositionOfEntityBone(entityHit, boneId)) <= 2 then
+                bone = boneId
+            else
+                return true
+            end
+        else
+            local closestBone, boneDistance
+
+            for j = 1, #bone do
+                local boneId = GetEntityBoneIndexByName(entityHit, bone[j])
+
+                if boneId ~= -1 then
+                    local dist = #(endCoords - GetWorldPositionOfEntityBone(entityHit, boneId))
+
+                    if dist <= (boneDistance or 1) then
+                        closestBone = boneId
+                        boneDistance = dist
+                    end
+                end
+            end
+
+            if not closestBone then return true end
+
+            bone = closestBone
+        end
+    end
+
     if option.canInteract then
         local success, resp = pcall(option.canInteract, entityHit, distance, endCoords, option.name, bone)
-        return not success or not resp
+
+        if not success or not resp then return true end
+    end
+
+    if bone and option.drawSprite ~= false then
+        aimedBones[bone] = true
     end
 end
 
@@ -99,6 +152,11 @@ end
             lastCoords = endCoords == vec0 and lastCoords or endCoords or vec0
         
             utils.drawZoneSprites(dict, texture)
+
+            if hasTarget then
+                utils.drawBoneSprites(dict, texture, currentTarget.entity, aimedBones)
+            end
+
             DisablePlayerFiring(cache.playerId, true)
             Citizen.InvokeNative(0xFE99B66D079CF6BC, 0, 0x07CE1E61, true) -- disable attack
             Citizen.InvokeNative(0xFE99B66D079CF6BC, 0, 0xF84FA74F, true) -- disable aim
@@ -204,8 +262,14 @@ end
 
         lastEntity = entityHit
         currentTarget.entity = entityHit
+        currentTarget.model = entityHit > 0 and entityModel or nil
         currentTarget.coords = endCoords
         currentTarget.distance = distance
+
+        local onFoot = IsPedOnFoot(cache.ped)
+        playerOnFoot = onFoot == true or onFoot == 1
+        table.wipe(aimedBones)
+
         local hidden = 0
         local totalOptions = 0
 
@@ -282,6 +346,8 @@ end
             menuChanged = false
         end
 
+        currentTarget.hasOptions = hasTarget and true or false
+
         if isPauseMenuOrMapActive() then
             state.setActive(false)
             break
@@ -301,6 +367,7 @@ end
     state.setNuiFocus(false)
     SendNuiMessage('{"event": "visible", "state": false}')
     table.wipe(currentTarget)
+    table.wipe(aimedBones)
     options:wipe()
 
     if nearbyZones then table.wipe(nearbyZones) end
@@ -341,6 +408,23 @@ local function getResponse(option, server)
     response.coords = currentTarget.coords
     response.distance = currentTarget.distance
 
+    local meta = option.meta
+
+    if option.getMeta then
+        local success, result = pcall(option.getMeta, currentTarget.entity, currentTarget.coords, currentTarget.model)
+
+        if success and type(result) == 'table' then meta = result end
+    end
+
+    response.meta = nil
+    response.getMeta = nil
+
+    if type(meta) == 'table' then
+        for k, v in pairs(meta) do
+            if response[k] == nil then response[k] = v end
+        end
+    end
+
     if server then
         response.entity = response.entity ~= 0 and NetworkGetEntityIsNetworked(response.entity) and NetworkGetNetworkIdFromEntity(response.entity) or 0
     end
@@ -357,6 +441,19 @@ local function getResponse(option, server)
 
     return response
 end
+
+---Alvo sob a mira enquanto o ox_target está aberto e mostrando opções; `nil` caso contrário.
+---@return { entity: number, model?: number, coords: vector3, distance: number }?
+exports('getAimed', function()
+    if not state.isActive() or not currentTarget.hasOptions then return end
+
+    return {
+        entity = currentTarget.entity,
+        model = currentTarget.model,
+        coords = currentTarget.coords,
+        distance = currentTarget.distance,
+    }
+end)
 
 RegisterNUICallback('select', function(data, cb)
     cb(1)

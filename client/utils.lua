@@ -116,6 +116,24 @@ function utils.drawZoneSprites(dict, texture)
     ClearDrawOrigin()
 end
 
+local GetWorldPositionOfEntityBone = GetWorldPositionOfEntityBone
+
+---@param dict string
+---@param texture string
+---@param entity? number
+---@param bones table<number, true> boneIndex das opções `bones` visíveis
+function utils.drawBoneSprites(dict, texture, entity, bones)
+    if not entity or entity == 0 or not next(bones) or not DoesEntityExist(entity) then return end
+
+    for boneId in pairs(bones) do
+        local pos = GetWorldPositionOfEntityBone(entity, boneId)
+        SetDrawOrigin(pos.x, pos.y, pos.z)
+        DrawSprite(dict, texture, 0, 0, 0.01, 0.02, 0, hover.r, hover.g, hover.b, hover.a)
+    end
+
+    ClearDrawOrigin()
+end
+
 function utils.hasExport(export)
     local resource, exportName = string.strsplit('.', export)
 

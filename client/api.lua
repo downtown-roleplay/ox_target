@@ -1,7 +1,13 @@
 ---@class OxTargetOption
 ---@field resource? string
+---@field requireOnFoot? boolean Esconde a opção enquanto o jogador está montado ou em veículo
+---@field meta? table Dados extras mesclados na resposta do handler (sem sobrescrever chaves existentes)
+---@field getMeta? fun(entity: number, coords: vector3, model?: number): table Igual a `meta`, calculado na seleção
+---@field bones? string | string[] Só mostra a opção mirando perto desse(s) osso(s) da entidade
+---@field drawSprite? boolean `false` não desenha o ícone no osso de `bones`
 
 local utils = require 'client.utils'
+local state = require 'client.state'
 
 local api = setmetatable({}, {
     __newindex = function(self, index, value)
@@ -39,13 +45,23 @@ local function checkOptions(options)
     return options
 end
 
+---Marca o resource dono em cada opção de zona (usado por `setEnabled`)
+---@param data table
+local function prepareZone(data)
+    data.resource = GetInvokingResource()
+    data.options = checkOptions(data.options)
+
+    for i = 1, #data.options do
+        data.options[i].resource = data.resource
+    end
+end
+
 ---@param data OxTargetPolyZone | table
 ---@return number
 function api.addPolyZone(data)
     if data.debug then utils.warn('Creating new PolyZone with debug enabled.') end
 
-    data.resource = GetInvokingResource()
-    data.options = checkOptions(data.options)
+    prepareZone(data)
     return lib.zones.poly(data).id
 end
 
@@ -54,8 +70,7 @@ end
 function api.addBoxZone(data)
     if data.debug then utils.warn('Creating new BoxZone with debug enabled.') end
 
-    data.resource = GetInvokingResource()
-    data.options = checkOptions(data.options)
+    prepareZone(data)
     return lib.zones.box(data).id
 end
 
@@ -64,8 +79,7 @@ end
 function api.addSphereZone(data)
     if data.debug then utils.warn('Creating new SphereZone with debug enabled.') end
 
-    data.resource = GetInvokingResource()
-    data.options = checkOptions(data.options)
+    prepareZone(data)
     return lib.zones.sphere(data).id
 end
 
@@ -414,6 +428,7 @@ end
 AddEventHandler('onClientResourceStop', function(resource)
     removeResourceGlobals(resource, { peds, vehicles, objects, players })
     removeResourceTargets(resource, { models, entities, localEntities })
+    state.clearDisabledOptions(resource)
 
     if Zones then
         for _, v in pairs(Zones) do
@@ -511,8 +526,6 @@ function api.getTargetOptions(entity, _type, model)
     }
 end
 
-local state = require 'client.state'
-
 function api.disableTargeting(value)
     if value then
         state.setActive(false)
@@ -523,6 +536,19 @@ end
 
 function api.isActive()
     return state.isActive()
+end
+
+---Liga/desliga, sem remover, as opções do resource que chama que tenham esse `name`
+---(em qualquer alvo ou zona). Vale também para opções adicionadas depois com o mesmo nome.
+---@param names string | string[]
+---@param enabled boolean
+function api.setEnabled(names, enabled)
+    if type(names) ~= 'table' then names = { names } end
+    local resource = GetInvokingResource() or 'ox_target'
+
+    for i = 1, #names do
+        state.setOptionEnabled(resource, names[i], enabled and true or false)
+    end
 end
 
 return api

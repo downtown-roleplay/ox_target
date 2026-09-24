@@ -44,4 +44,42 @@ function state.setDisabled(value)
     isDisabled = value
 end
 
+---@type table<string, table<string, true>>
+local disabledOptions = {}
+
+---@param resource? string
+---@param name string
+---@return boolean
+function state.isOptionDisabled(resource, name)
+    local names = disabledOptions[resource or 'ox_target']
+    return names and names[name] or false
+end
+
+---@param resource string
+---@param name string
+---@param enabled boolean
+function state.setOptionEnabled(resource, name, enabled)
+    local names = disabledOptions[resource]
+
+    if enabled then
+        if names then
+            names[name] = nil
+
+            if not next(names) then disabledOptions[resource] = nil end
+        end
+    else
+        if not names then
+            names = {}
+            disabledOptions[resource] = names
+        end
+
+        names[name] = true
+    end
+end
+
+---@param resource string
+function state.clearDisabledOptions(resource)
+    disabledOptions[resource] = nil
+end
+
 return state
