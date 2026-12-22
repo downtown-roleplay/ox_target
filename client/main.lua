@@ -33,6 +33,11 @@ local GetWorldPositionOfEntityBone = GetWorldPositionOfEntityBone
 local debug = GetConvarInt('ox_target:debug', 0) == 1
 local vec0 = vec3(0, 0, 0)
 
+local function isWorldPedHidden(entity)
+    local ok, hidden = pcall(function() return exports.core:IsWorldPedHidden(entity) end)
+    return ok and hidden == true
+end
+
 local function isPauseMenuOrMapActive()
     return IsPauseMenuActive() or IsAppActive(`MAP`) ~= 0
 end
@@ -216,6 +221,11 @@ end
                     entityType = success and result or 0
                 end
             end
+        end
+
+        -- NPC fixo do mundo escondido (jogador em instância, core Core.RegisterWorldPed): não é alvo
+        if entityHit > 0 and entityType == 1 and isWorldPedHidden(entityHit) then
+            entityHit, entityType = 0, 0
         end
 
         nearbyZones, zonesChanged = utils.getNearbyZones(endCoords)
